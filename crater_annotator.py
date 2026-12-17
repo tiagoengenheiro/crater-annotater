@@ -157,6 +157,7 @@ class ImageCanvas(QLabel):
         self.selected_color = QColor(255, 255, 0, 200)
         self.drawing_color = QColor(255, 0, 0, 150)
         self.scaleFactor = 1.0
+        self.scroll_area = None
 
         # Undo/redo history (max 10 states, low memory)
         self._undo_stack: List[List[dict]] = []
@@ -432,14 +433,28 @@ class ImageCanvas(QLabel):
                     self.update_display()
 
     def wheelEvent(self, event):
-        if event.modifiers() & Qt.ControlModifier:
-            degrees = event.angleDelta().y() / 8
-            steps = degrees / 15
-            if steps > 0:
-                self.scaleFactor *= 1.2
-            else:
-                self.scaleFactor /= 1.2
-            self.update_display()
+        """Handle mouse wheel events (Ctrl+Wheel: zoom around the cursor)."""
+        if self.original_image is None or not (event.modifiers() & Qt.ControlModifier):
+            super().wheelEvent(event)
+            return
+
+        imageX = event.pos().x() / self.scaleFactor
+        imageY = event.pos().y() / self.scaleFactor
+        viewportPos = self.mapTo(self.scroll_area.viewport(), event.pos())
+
+        degrees = event.angleDelta().y() / 8
+        steps = degrees / 15
+        if steps > 0:
+            self.scaleFactor *= 1.2
+        else:
+            self.scaleFactor /= 1.2
+
+        self.scaleFactor = min(max(self.scaleFactor, 0.1), 40.0)
+        self.update_display()
+
+        self.scroll_area.horizontalScrollBar().setValue(round(imageX * self.scaleFactor - viewportPos.x()))
+        self.scroll_area.verticalScrollBar().setValue(round(imageY * self.scaleFactor - viewportPos.y()))
+        event.accept()
 
     def get_ellipse_at(self, x: float, y: float) -> Optional[Ellipse]:
         """Find ellipse at given coordinates."""
@@ -624,6 +639,8 @@ class CraterAnnotatorApp(QMainWindow):
         self.scrollArea = QScrollArea()
         self.scrollArea.setWidget(self.canvas)
         self.scrollArea.setWidgetResizable(True)
+        self.canvas.scroll_area = self.scrollArea
+        self.scrollArea.setAlignment(Qt.AlignCenter)
         splitter.addWidget(self.scrollArea)
         
         # Right panel: Controls
